@@ -46,7 +46,7 @@ test('usa a data do servidor, libera na borda e volta a fechar após alteração
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await setServerTime('2028-01-02T03:00:00Z')
   await page.clock.runFor(2_010)
-  await expect(page.getByText('As lembranças estão abertas.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Galeria de lembranças' })).toBeVisible()
   await expect(timer).toHaveCount(0)
 
   const immediate = await page.request.post('/api/v1/events', {
@@ -57,7 +57,7 @@ test('usa a data do servidor, libera na borda e volta a fechar após alteração
   expect(immediate.status()).toBe(201)
   const event = await immediate.json()
   await page.goto('/meus-eventos/' + event.id + '/lembrancas')
-  await expect(page.getByText('As lembranças estão abertas.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Galeria de lembranças' })).toBeVisible()
 
   const changed = await page.request.put('/api/v1/events/' + event.id + '/opening-policy', {
     headers, data: { mode: 'scheduled', opensOn: '2033-03-02', expectedVersion: event.version },
@@ -67,5 +67,5 @@ test('usa a data do servidor, libera na borda e volta a fechar após alteração
   await expect(page.getByRole('heading', { name: 'Lembranças guardadas' })).toBeVisible()
   await expect(page.locator('time')).toHaveText('02/03/2033')
   await expect(timer).toBeVisible()
-  await expect(page.getByText('As lembranças estão abertas.')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Galeria de lembranças' })).toHaveCount(0)
 })
