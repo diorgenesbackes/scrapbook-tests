@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import json
 import unittest
 
@@ -8,6 +9,14 @@ from photo_submission_stack import PHOTO_FACT
 class MediaPauseStackTests(MediaProcessingStackTests):
     def start_identity(self, suffix, origin, account, authorization):
         pass
+
+    def configure_clock(self):
+        # Keep the API on wall time because the publication lease is also checked by PostgreSQL.
+        self.clock_file = self.stack.env_file.parent / "pause-fixture-time"
+
+    def notify_uploaded(self, key, version, _event_time, size, *, operation="Put"):
+        observed_at = datetime.fromisoformat(self.stack.app_sql("SELECT clock_timestamp();")).astimezone(timezone.utc)
+        super().notify_uploaded(key, version, observed_at, size, operation=operation)
 
     def prepare(self):
         self.pause_config = self.stack.env_file.parent / "media-pause.compose.json"
