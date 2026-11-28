@@ -211,6 +211,9 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         other_event, other_code = self.create_photo_event("Outro evento para escopo de recuperação")
         orphan, _, _, _, orphan_message = self.submit_for_recovery(other_code)
         file, draft, submission, envelope, message = self.fail_photo(event, code)
+        self.assert_receipt(code, draft, submission)
+        confirmed = self.confirmed_rows(submission[0])
+        self.assertTrue(confirmed)
         original = self.original(file)
         fingerprint = self.job(file)
         delivery = self.delivery(message)
@@ -248,7 +251,8 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         """))
         self.assertEqual(original, self.original(file))
         self.assert_original(file, SMALL.sample()[0])
-        self.assert_receipt(code, draft, submission)
+        self.assertEqual(confirmed, self.confirmed_rows(submission[0]))
+        self.assertEqual(404, self.get_status(*submission[:2])[0])
         reopen_audit = [row for row in self.audit(event) if row["action"] == "media.reopen"]
         self.assertEqual([("MEDIA_REOPEN_PREVIEW", "success", 1), ("MEDIA_REOPEN_APPLIED", "success", 2),
             ("MEDIA_REOPEN_JOB_INELIGIBLE", "rejected", 2)],
