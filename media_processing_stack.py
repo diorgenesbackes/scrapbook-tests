@@ -104,11 +104,11 @@ class MediaProcessingStackTests(MomentPhotoSubmissionStackTests):
 
         self.wait_for(drained, "A fila local de preparação não esvaziou.")
 
-    def submit_photos(self, code, draft, samples):
+    def submit_photos(self, code, draft, samples, *, received_at=None):
         path, bearer = self.admit(code, draft)
         uploads = self.upload_group(path, bearer, draft, samples)
         for upload, sample in zip(uploads, samples, strict=True):
-            self.notify_uploaded(*upload, self.admission, len(sample[0]))
+            self.notify_uploaded(*upload, received_at or self.admission, len(sample[0]))
         receipt = self.wait_for_status(path, bearer, "confirmed")
         self.assertEqual({"state", "confirmedAt"}, set(receipt))
         return path, bearer, receipt

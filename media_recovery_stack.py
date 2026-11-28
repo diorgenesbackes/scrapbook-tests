@@ -72,9 +72,9 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         self.assertEqual({"code": "OK", "nextId": str(cursor), "examined": examined, "changed": changed,
             "rejected": rejected, "deferred": deferred}, data)
 
-    def submit_for_recovery(self, code):
+    def submit_for_recovery(self, code, *, received_at=None):
         draft = self.photo_draft(code, *SMALL.sample())
-        submission = self.submit_photos(code, draft, [SMALL.sample()])
+        submission = self.submit_photos(code, draft, [SMALL.sample()], received_at=received_at)
         (file,) = self.file_ids(submission[0])
         envelope, message = self.capture_envelope(self.observer, file)
         return file, draft, submission, envelope, message
@@ -121,7 +121,8 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         fallback = self.submit_for_recovery(code)
         unverified = self.submit_for_recovery(code)
         completed, receipt_only, rejected = (item[0] for item in (first, fallback, unverified))
-        self.set_time((self.history_before + timedelta(seconds=1)).isoformat())
+        live_at = self.history_before + timedelta(seconds=1)
+        self.set_time(live_at.isoformat())
         self.admin_sql(f"""
             DELETE FROM scrapbook.outbox_messages WHERE message_id IN ('{fallback[4]}', '{unverified[4]}');
             UPDATE scrapbook.upload_sessions SET request_correlation_id = '00000000-0000-0000-0000-000000000000'
@@ -146,7 +147,7 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
             self.assert_batch(self.recover("history", event, receipt_only, 1, apply=True), rejected, 1, 0, rejected=1)
             self.assert_batch(self.recover("history", event, rejected, 1, apply=True), rejected, 0, 0)
 
-            live, live_draft, live_submission, envelope, _ = self.submit_for_recovery(live_code)
+            live, live_draft, live_submission, envelope, _ = self.submit_for_recovery(live_code, received_at=live_at)
             self.assert_batch(self.recover("history", live_event, 0, 1), 0, 0, 0)
             self.deliver(envelope)
             self.assert_ready(live, SMALL)
@@ -172,6 +173,7 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
             self.assertEqual(1, len(self.delivery(message)))
             self.assert_receipt(code, draft, submission)
             self.assert_original(file, SMALL.sample()[0])
+        self.assert_receipt(code, unverified[1], unverified[2])
         self.assertEqual([(completed, "success", "MEDIA_HISTORY_OUTBOX"),
             (receipt_only, "success", "MEDIA_HISTORY_RECEIPT"), (rejected, "rejected", "MEDIA_HISTORY_RECEIPT_UNVERIFIED")],
             [(row["subject"], row["outcome"], row["reason"]) for row in self.audit(event)])
