@@ -29,3 +29,4 @@ jobs:
           SCRAPBOOK_TEST_PUBLIC_CODE: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           SCRAPBOOK_TEST_SECOND_PUBLIC_CODE: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
       - run: python3 -B -m unittest discover -s deploy -p 'test_*.py' -v
+      - run: python3 -B -m unittest -v test_media_readiness test_media_recovery_load
