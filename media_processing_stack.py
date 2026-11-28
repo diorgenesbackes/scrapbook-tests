@@ -104,11 +104,11 @@ class MediaProcessingStackTests(MomentPhotoSubmissionStackTests):
 
         self.wait_for(drained, "A fila local de preparação não esvaziou.")
 
-    def submit_photos(self, code, draft, samples):
+    def submit_photos(self, code, draft, samples, *, received_at=None):
         path, bearer = self.admit(code, draft)
         uploads = self.upload_group(path, bearer, draft, samples)
         for upload, sample in zip(uploads, samples, strict=True):
-            self.notify_uploaded(*upload, self.admission, len(sample[0]))
+            self.notify_uploaded(*upload, received_at or self.admission, len(sample[0]))
         receipt = self.wait_for_status(path, bearer, "confirmed")
         self.assertEqual({"state", "confirmedAt"}, set(receipt))
         return path, bearer, receipt
@@ -287,7 +287,8 @@ class MediaProcessingStackTests(MomentPhotoSubmissionStackTests):
         self.assertEqual("3", self.stack.app_sql("SELECT count(*) FROM scrapbook.processing_jobs;"))
 
     @contextmanager
-    def pause_promotion(self):
+    def pause_promotion(self, *, file=None):
+        file_filter = f" AND NEW.file_variants_files_id = {file}" if file is not None else ""
         self.admin_sql(f"""
             CREATE FUNCTION scrapbook.fixture_f1001_hold_promotion() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
@@ -297,7 +298,7 @@ class MediaProcessingStackTests(MomentPhotoSubmissionStackTests):
             $$;
             CREATE TRIGGER fixture_f1001_hold_promotion
             BEFORE INSERT OR UPDATE ON scrapbook.file_variants FOR EACH ROW
-            WHEN (NEW.kind = 'thumbnail' AND NEW.state = 'ready')
+            WHEN (NEW.kind = 'thumbnail' AND NEW.state = 'ready'{file_filter})
             EXECUTE FUNCTION scrapbook.fixture_f1001_hold_promotion();
         """)
         try:
@@ -335,6 +336,7 @@ class MediaProcessingStackTests(MomentPhotoSubmissionStackTests):
         body = message["Body"]
         envelope = json.loads(body)
         self.assertEqual((PHOTO_FACT, str(file)), (envelope["type"], envelope["data"]["fileId"]))
+        self.aws(("sqs", "delete-message"), "--queue-url", queue, "--receipt-handle", message["ReceiptHandle"])
         return body, str(UUID(envelope["messageId"]))
 
     def kill_replicas(self):
