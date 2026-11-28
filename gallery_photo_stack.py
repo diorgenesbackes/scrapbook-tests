@@ -40,7 +40,8 @@ class GalleryPhotoStackTests(MediaProcessingStackTests):
     def start_identity(self, suffix, origin, account, authorization):
         name = self.stack.project + "-" + suffix
         port = origin.rpartition(":")[2]
-        disabled = ("-e", "MediaProcessing__Enabled=false")
+        disabled = ("-e", "MediaProcessing__Enabled=false", "-e", "MediaAudioProcessing__Enabled=false",
+                    "-e", "MediaAudioProcessing__VideoEnabled=false")
         without_signing = [value for key in SIGNING_OPTIONS for value in ("-e", "GalleryMedia__" + key + "=")]
         self.stack.compose_command("run", "-d", "--no-deps", "--name", name, "-p", f"127.0.0.1:{port}:8080",
             *disabled, *(without_signing if suffix == "no-signer" else ()),
