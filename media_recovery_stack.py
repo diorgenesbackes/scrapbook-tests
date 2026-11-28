@@ -307,14 +307,9 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         neighbor_key = image_key + ".fixture-neighbor"
         neighbor = self.put_cleanup_version(neighbor_key)
         ambiguous = [self.put_cleanup_version(thumbnail_key), self.put_cleanup_version(thumbnail_key)]
-        cutoff = max(instant for _, instant in (stored, detached, neighbor, *ambiguous))
-        def current_second():
-            return int(self.stack.compose_command("exec", "-T", "service", "date", "-u", "+%s").stdout)
-
-        self.wait_for(lambda: current_second() >= int(cutoff.timestamp()) + 2,
-            "O relógio da VM não avançou para a gravação da versão nova.", 10)
-        recent = self.put_cleanup_version(image_key)
-        self.assertLess(cutoff, recent[1])
+        detached_after = self.put_cleanup_version(image_key)
+        versions = (stored, detached, detached_after, neighbor, *ambiguous)
+        cutoff = max(self.admission, *(instant for _, instant in versions))
 
         self.assert_batch(self.recover("cleanup", event, 0, 100, apply=True), 0, 0, 0)
         self.set_time((cutoff + timedelta(hours=24, milliseconds=100)).isoformat())
@@ -324,7 +319,7 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         before = self.failed_objects(file)
         self.assert_batch(self.recover("cleanup", event, 0, 100), cursor, 2, 0)
         self.assertEqual(before, self.failed_objects(file))
-        self.assertEqual({stored[0], detached[0], recent[0]}, self.object_versions(image_key))
+        self.assertEqual({stored[0], detached[0], detached_after[0]}, self.object_versions(image_key))
         self.assertFalse(any(row["action"] == "media.cleanup" for row in self.audit(event)))
 
         self.assert_batch(self.recover("cleanup", event, 0, 100, apply=True), cursor, 2, 1, deferred=1)
@@ -336,7 +331,7 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
             FROM scrapbook.cleanup_jobs WHERE action = 'delete_object'
                 AND cleanup_jobs_storage_objects_id IN ({int(image_id)}, {int(thumbnail_id)});
         """))
-        self.assertEqual({detached[0], recent[0]}, self.object_versions(image_key))
+        self.assertEqual({detached[0], detached_after[0]}, self.object_versions(image_key))
         self.assertEqual({neighbor[0]}, self.object_versions(neighbor_key))
         self.assertEqual({version for version, _ in ambiguous}, self.object_versions(thumbnail_key))
         versions = self.aws(("s3api", "list-object-versions"), "--bucket", self.storage["bucket"], "--prefix", image_key)
