@@ -315,6 +315,11 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         after = self.failed_objects(file)
         self.assertEqual([image_id, image_key, "deleted", stored[0]], after[0])
         self.assertEqual(thumbnail, after[1])
+        self.assertEqual(f"{image_id}|completed|{stored[0]}|t", self.stack.app_sql(f"""
+            SELECT cleanup_jobs_storage_objects_id, state, artifact_version_id, lease_until IS NULL
+            FROM scrapbook.cleanup_jobs WHERE action = 'delete_object'
+                AND cleanup_jobs_storage_objects_id IN ({int(image_id)}, {int(thumbnail_id)});
+        """))
         self.assertEqual({detached[0], recent[0]}, self.object_versions(image_key))
         self.assertEqual({neighbor[0]}, self.object_versions(neighbor_key))
         self.assertEqual({version for version, _ in ambiguous}, self.object_versions(thumbnail_key))
@@ -329,7 +334,8 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         self.assert_original(file, SMALL.sample()[0])
         self.assert_receipt(code, draft, submission)
         cleanup_audit = [row for row in self.audit(event) if row["action"] == "media.cleanup"]
-        self.assertTrue(any(row["outcome"] == "success" and row["subject"] == file for row in cleanup_audit))
+        self.assertEqual([(file, "success", "cleanup_claimed"), (file, "success", "expired_attempt_version_removed")],
+            [(row["subject"], row["outcome"], row["reason"]) for row in cleanup_audit])
 
 
 if __name__ == "__main__":
