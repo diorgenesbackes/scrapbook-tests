@@ -112,3 +112,23 @@ Execute `TMPDIR=/private/tmp python3 -B audio_media_processing_stack.py` com Doc
 Execute `python3 -B video_media_processing_stack.py` para validar a F08 e a F10 com PostgreSQL, S3 versionado, SNS/SQS e uma fixture local do contrato do MediaConvert. O runner gera amostras sintéticas MP4, MOV e WebM e referências H.264/AAC verificáveis com FFmpeg no host. Exercita rotação, preparação de fonte 4:4:4, seleção da faixa de áudio principal, aspecto anamórfico, VFR, limite de resolução, saída muda ou sonora, resultado sem objeto, resposta perdida, reentrega após prontidão e saída inválida. Confira o comportamento real da conversão e dos eventos separadamente em homologação AWS.
 
 Use `--browser` para incluir os envios de MOV e WebM e verificar as variantes prontas no banco após os recibos. O laboratório cria recursos descartáveis em loopback. Consulte o [runner de vídeo F08](video_submission_stack.py) para os pré-requisitos do navegador.
+
+### Recuperação operacional da F10
+
+Execute `python3 -B media_recovery_stack.py` com os mesmos pré-requisitos da preparação de fotos e os candidatos de serviço, UI, infraestrutura e Liquibase em diretórios irmãos. Use `history`, `redrive-reopen` ou `cleanup` após o nome do script para executar um caso por vez. O runner cria PostgreSQL e Moto descartáveis em loopback e provisiona um login operacional exclusivo para o CLI. O relógio do serviço e do CLI é substituído no build temporário para testar o horizonte de replay e a idade dos objetos.
+
+| Caso | Evidência |
+| --- | --- |
+| `history` | Autorização e simulação do CLI, paginação retomável, confirmação original preservada, corte definido antes dos novos envios, admissão pelo recibo quando falta o fato da Outbox, rejeição auditada de prova inconclusiva e atendimento a um envio novo enquanto o worker de histórico está ocupado. |
+| `redrive-reopen` | Persistência e recuperação da deduplicação após o horizonte de replay, escopo por evento, simulação sem mutação do trabalho, reabertura de um único ciclo com `expected-cycle`, rejeição de repetição e dois replays da confirmação sem efeitos duplicados. |
+| `cleanup` | Limite de retenção, escopo por evento, simulação sem alteração do storage, exclusão da versão registrada, preservação de versões sem vínculo, de originais, de variantes disponíveis e dos recibos F08. |
+
+#### Carga local com recuperação histórica
+
+Execute `python3 -B media_recovery_load.py --output /private/tmp/scrapbook-f10-carga` com os mesmos pré-requisitos da recuperação operacional. Escolha um diretório de saída novo e reserve a máquina para a medição. A stack descartável inicia duas réplicas, com um slot de foto exclusivo para envios novos e um elegível para o histórico em cada réplica.
+
+O cenário usa dois eventos e a mesma foto JPEG sintética de 32 × 32 pixels em todo o lote. Em cada evento, prepara oito envios históricos com cinco arquivos e seis envios novos com um arquivo. A preparação e o upload ficam fora da janela medida. A rajada de notificações dos 12 arquivos novos começa quando há trabalho histórico admitido e ainda em aberto. O runner verifica os 80 arquivos admitidos, os 12 recibos novos e a sobreposição da prontidão nova com a drenagem.
+
+O relatório `readiness.json` registra contagens, p50, p95, p99 e máximo por coorte e por evento. Para o histórico, a latência começa no commit da admissão registrado na auditoria. Para os novos, começa em `confirmedAt`. A prontidão é o commit da promoção das duas variantes no PostgreSQL. A janela é de 300 s por arquivo, com falhas, pendências e amostras sem janela completa. A proporção de 95% em 300 s é avaliada para os novos dentro desse perfil JPEG local. O perfil misto de referência e o MediaConvert real são ensaios separados.
+
+Execute `python3 -B -m unittest -v test_media_recovery_load` para validar os cálculos sem subir a stack.
