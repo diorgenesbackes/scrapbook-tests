@@ -9,12 +9,17 @@ const storage = __ENV.SCRAPBOOK_LOAD_STORAGE_ORIGIN
 const codes = [__ENV.SCRAPBOOK_LOAD_PUBLIC_CODE_A, __ENV.SCRAPBOOK_LOAD_PUBLIC_CODE_B]
 const noticeCode = __ENV.SCRAPBOOK_LOAD_NOTICE_CODE
 const guestName = 'Convidado sintético da carga F08'
+const mode = __ENV.SCRAPBOOK_LOAD_MODE
 const localOrigin = /^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/
+const deployedOrigin = /^https:\/\/(?:[A-Za-z0-9-]+\.)+[A-Za-z0-9-]+(?::[1-9][0-9]{0,4})?$/
+const validEvents = codes.every(code => /^[A-Za-z0-9_-]{43}$/.test(code ?? '')) && codes[0] !== codes[1]
+const permittedLocal = mode === undefined && localOrigin.test(origin ?? '') && localOrigin.test(storage ?? '')
+  && noticeCode === 'fixture-f08-v1'
+const permittedDeployed = mode === 'deployed' && deployedOrigin.test(origin ?? '') && deployedOrigin.test(storage ?? '')
+  && /^[A-Za-z0-9._-]{1,128}$/.test(noticeCode ?? '')
 
-if (!localOrigin.test(origin ?? '') || !localOrigin.test(storage ?? '') || origin === storage
-  || codes.some(code => !/^[A-Za-z0-9_-]{43}$/.test(code ?? '')) || codes[0] === codes[1]
-  || noticeCode !== 'fixture-f08-v1') {
-  throw new Error('Informe a stack descartável em loopback e dois eventos sintéticos.')
+if (origin === storage || !validEvents || !(permittedLocal || permittedDeployed)) {
+  throw new Error('Informe duas origens autorizadas distintas, dois eventos sintéticos e o código do aviso vigente.')
 }
 
 const photo = fixture('../photos/fixtures/palette.png', 'image/png')
