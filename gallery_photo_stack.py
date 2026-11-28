@@ -173,13 +173,14 @@ class GalleryPhotoStackTests(MediaProcessingStackTests):
         self.assertEqual("DEPENDENCY_UNAVAILABLE", failed["code"])
         print("Miniatura, renovação, versão exata, Range e contingência do assinador conferidos.", flush=True)
 
-    def run_browser(self, event, file):
+    def run_browser(self, event, files):
         environment = self.stack.environment | {
             "PLAYWRIGHT_BASE_URL": self.origin,
             "SCRAPBOOK_TEST_AUTHORIZATION": self.authorization,
             "SCRAPBOOK_TEST_CLOCK_FILE": str(self.clock_file),
             "SCRAPBOOK_TEST_PHOTO_EVENT_ID": str(event),
-            "SCRAPBOOK_TEST_PHOTO_FILE_ID": str(file),
+            "SCRAPBOOK_TEST_PHOTO_FILE_ID": str(files[0]),
+            "SCRAPBOOK_TEST_SECOND_PHOTO_FILE_ID": str(files[1]),
             "SCRAPBOOK_TEST_PHOTO_ORIGIN": self.edge.origin,
             "SCRAPBOOK_TEST_PHOTO_TIME": self.admission.isoformat(),
         }
@@ -217,7 +218,7 @@ class GalleryPhotoStackTests(MediaProcessingStackTests):
         self.overwrite_latest(rows[0], body)
         self.verify_access_and_delivery(event, files[0], rows, files[1])
         if self.browser:
-            self.run_browser(event, files[0])
+            self.run_browser(event, files)
 
         logs = self.stack.logs("service") + self.stack.logs("ui")
         for marker in (rows[0][4], rows[0][5], "Signature=", "PRIVATE KEY", MOMENT_CAPTION):
