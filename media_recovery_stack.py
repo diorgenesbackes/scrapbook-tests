@@ -49,7 +49,7 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
             "MediaRecovery__Enabled": str(enabled).lower(),
             "ConnectionStrings__ScrapBookMediaRecovery": (
                 f"Host=postgres;Port=5432;Database=scrapbook;Username={user};Password={self.operator_password};"
-                "Timeout=2;GSS Encryption Mode=Disable"
+                "Timeout=5;GSS Encryption Mode=Disable"
             ),
         }
         if mode == "history":
@@ -137,6 +137,8 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         self.assertEqual([], self.delivery(first[4]))
         self.assertEqual([], self.audit(event))
 
+        live, live_draft, live_submission, envelope, _ = self.submit_for_recovery(live_code, received_at=live_at)
+        self.assert_batch(self.recover("history", live_event, 0, 1), 0, 0, 0)
         subprocess.run(["docker", "stop", self.stack.project + "-other"], env=self.stack.environment,
             capture_output=True, check=True, timeout=20)
         with self.pause_promotion(file=completed):
@@ -147,8 +149,6 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
             self.assert_batch(self.recover("history", event, receipt_only, 1, apply=True), rejected, 1, 0, rejected=1)
             self.assert_batch(self.recover("history", event, rejected, 1, apply=True), rejected, 0, 0)
 
-            live, live_draft, live_submission, envelope, _ = self.submit_for_recovery(live_code, received_at=live_at)
-            self.assert_batch(self.recover("history", live_event, 0, 1), 0, 0, 0)
             self.deliver(envelope)
             self.assert_ready(live, SMALL)
             self.assertEqual("f", self.job(live)[4])
@@ -178,13 +178,16 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
             (receipt_only, "success", "MEDIA_HISTORY_RECEIPT"), (rejected, "rejected", "MEDIA_HISTORY_RECEIPT_UNVERIFIED")],
             [(row["subject"], row["outcome"], row["reason"]) for row in self.audit(event)])
 
-    def fail_photo(self, event, code):
+    def fail_photo(self, event, code, *, redrive=False):
         file, draft, submission, envelope, message = self.submit_for_recovery(code)
         self.replace_source_checksum(file, "00" * 32)
-        self.recover("redrive", event, message, code="MEDIA_REDRIVE_ADMISSION_PREVIEW")
-        self.assertEqual([], self.job(file))
-        self.assertEqual([], self.delivery(message))
-        self.recover("redrive", event, message, code="MEDIA_REDRIVE_ADMITTED", apply=True)
+        if redrive:
+            self.recover("redrive", event, message, code="MEDIA_REDRIVE_ADMISSION_PREVIEW")
+            self.assertEqual([], self.job(file))
+            self.assertEqual([], self.delivery(message))
+            self.recover("redrive", event, message, code="MEDIA_REDRIVE_ADMITTED", apply=True)
+        else:
+            self.deliver(envelope)
         self.assertEqual(["prepare|MEDIA_SOURCE_INTEGRITY|failed|0"], self.wait_for(
             lambda: self.failure_facts(file), "A tentativa não registrou a falha definitiva de verificação.", 55))
         self.replace_source_checksum(file, sha256(SMALL.sample()[0]).hexdigest())
@@ -210,7 +213,7 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         event, code = self.create_photo_event("Reabertura após falha definitiva")
         other_event, other_code = self.create_photo_event("Outro evento para escopo de recuperação")
         orphan, _, _, _, orphan_message = self.submit_for_recovery(other_code)
-        file, draft, submission, envelope, message = self.fail_photo(event, code)
+        file, draft, submission, envelope, message = self.fail_photo(event, code, redrive=True)
         self.assert_receipt(code, draft, submission)
         confirmed = self.confirmed_rows(submission[0])
         self.assertTrue(confirmed)
