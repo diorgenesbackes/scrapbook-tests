@@ -287,7 +287,8 @@ class MediaProcessingStackTests(MomentPhotoSubmissionStackTests):
         self.assertEqual("3", self.stack.app_sql("SELECT count(*) FROM scrapbook.processing_jobs;"))
 
     @contextmanager
-    def pause_promotion(self):
+    def pause_promotion(self, *, file=None):
+        file_filter = f" AND NEW.file_variants_files_id = {file}" if file is not None else ""
         self.admin_sql(f"""
             CREATE FUNCTION scrapbook.fixture_f1001_hold_promotion() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
@@ -297,7 +298,7 @@ class MediaProcessingStackTests(MomentPhotoSubmissionStackTests):
             $$;
             CREATE TRIGGER fixture_f1001_hold_promotion
             BEFORE INSERT OR UPDATE ON scrapbook.file_variants FOR EACH ROW
-            WHEN (NEW.kind = 'thumbnail' AND NEW.state = 'ready')
+            WHEN (NEW.kind = 'thumbnail' AND NEW.state = 'ready'{file_filter})
             EXECUTE FUNCTION scrapbook.fixture_f1001_hold_promotion();
         """)
         try:
