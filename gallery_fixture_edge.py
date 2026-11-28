@@ -34,15 +34,9 @@ def byte_interval(value, size):
 
 class GalleryFixtureEdge:
     def __init__(self, directory, clock_file, fetch):
-        private = directory / "gallery-private.pem"
-        public = directory / "gallery-public.pem"
-        subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
-                        "-out", str(private)], capture_output=True, check=True, timeout=15)
-        private.chmod(0o600)
-        subprocess.run(["openssl", "pkey", "-in", str(private), "-pubout", "-out", str(public)],
-                       capture_output=True, check=True, timeout=10)
-        self.private_pem = private.read_text(encoding="ascii")
-        self.public_key = public
+        self.directory = directory
+        self.public_keys = {}
+        self.private_pem = self.add_signer(KEY_ID)
         self.clock_file = clock_file
         self.fetch = fetch
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self.make_handler())
@@ -50,6 +44,25 @@ class GalleryFixtureEdge:
         self.origin = f"http://{host}:{port}"
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+
+    def add_signer(self, key_id):
+        if key_id in self.public_keys or not re.fullmatch(r"[A-Za-z0-9_-]+", key_id):
+            raise ValueError("Identificador de chave inválido ou repetido na fixture.")
+        private = self.directory / (key_id + "-private.pem")
+        public = self.directory / (key_id + "-public.pem")
+        subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
+                        "-out", str(private)], capture_output=True, check=True, timeout=15)
+        private.chmod(0o600)
+        subprocess.run(["openssl", "pkey", "-in", str(private), "-pubout", "-out", str(public)],
+                       capture_output=True, check=True, timeout=10)
+        self.public_keys[key_id] = public
+        return private.read_text(encoding="ascii")
+
+    def retire_signer(self, key_id):
+        del self.public_keys[key_id]
+
+    def write_body(self, output, body):
+        output.write(body)
 
     def close(self):
         self.server.shutdown()
@@ -68,8 +81,9 @@ class GalleryFixtureEdge:
             version = fields["versionId"]
             deadline = int(fields["Expires"])
             clock = datetime.fromisoformat(self.clock_file.read_text(encoding="ascii"))
+            public_key = self.public_keys.get(fields["Key-Pair-Id"])
             if (not version or version == "null" or deadline <= clock.timestamp()
-                    or fields["Key-Pair-Id"] != KEY_ID or fields["Hash-Algorithm"] != "SHA256"):
+                    or public_key is None or fields["Hash-Algorithm"] != "SHA256"):
                 return None
             resource = self.origin + parts.path + "?" + parts.query.split("&", 1)[0]
             policy = json.dumps({"Statement": [{"Resource": resource,
@@ -81,7 +95,7 @@ class GalleryFixtureEdge:
         with TemporaryDirectory(prefix="scrapbook-gallery-proof-") as temporary:
             signature_file = Path(temporary) / "signature"
             signature_file.write_bytes(signature)
-            verified = subprocess.run(["openssl", "dgst", "-sha256", "-verify", str(self.public_key),
+            verified = subprocess.run(["openssl", "dgst", "-sha256", "-verify", str(public_key),
                 "-signature", str(signature_file)], input=policy, capture_output=True, timeout=5)
         return (parts.path[1:], version) if verified.returncode == 0 else None
 
@@ -135,7 +149,7 @@ class GalleryFixtureEdge:
                 self.end_headers()
                 if include_body:
                     try:
-                        self.wfile.write(body)
+                        edge.write_body(self.wfile, body)
                     except (BrokenPipeError, ConnectionResetError):
                         return
 
