@@ -34,6 +34,7 @@ const receiptTime = new Trend('mixed_receipt_ms', true)
 const stages = ['mixed_admit', 'mixed_authorize', 'mixed_completion', 'mixed_status']
 
 export const options = {
+  systemTags: ['name', 'method', 'status', 'scenario', 'check', 'expected_response', 'error_code'],
   scenarios: { guests: { executor: 'per-vu-iterations', vus: 200, iterations: 1, maxDuration: '120s' } },
   thresholds: {
     ...Object.fromEntries(stages.map(name => [`http_req_duration{name:${name}}`, ['p(95)<=500']])),
@@ -70,7 +71,7 @@ function endpoint(event, suffix) {
 }
 
 function requestOptions(name, headers) {
-  return { headers, tags: { name, url: name }, redirects: 0, timeout: '12s' }
+  return { headers, tags: { name }, redirects: 0, timeout: '12s' }
 }
 
 function state(response) {
