@@ -143,6 +143,8 @@ A consulta usa `confirmedAt` do envio e o timestamp do commit que publicou o arq
 
 ### Recuperação operacional da F10
 
+Execute `python3 -B media_pause_stack.py` para verificar dois ciclos de pausa e retomada com os repositórios irmãos do laboratório de fotos. O teste verifica que a confirmação mantém o recibo F08 e a mensagem na Outbox sem admitir trabalho durante a pausa. Após retomar, verifica as variantes privadas e preserva as referências da foto que já estava pronta.
+
 Execute `python3 -B media_recovery_stack.py` com os mesmos pré-requisitos da preparação de fotos e os candidatos de serviço, UI, infraestrutura e Liquibase em diretórios irmãos. Use `history`, `redrive-reopen` ou `cleanup` após o nome do script para executar um caso por vez. O runner cria PostgreSQL e Moto descartáveis em loopback e provisiona um login operacional exclusivo para o CLI. O relógio do serviço e do CLI é substituído no build temporário para testar o horizonte de replay e a idade dos objetos.
 
 | Caso | Evidência |
