@@ -155,7 +155,7 @@ class EventGalleryStackTests(EventAccessStackTests):
             for _ in range(15):
                 deep = gallery + "?" + urlencode({"cursor": page["nextCursor"]})
                 page = self.gallery_success(deep, other=alternate)
-            fixture.append((gallery, deep, detail))
+            fixture.append((gallery, deep, gallery + "?filter=testimonial", detail))
         out = self.load_output
         out.parent.mkdir(parents=True, exist_ok=True)
         env = {"PATH": self.stack.environment["PATH"], "K6_NO_USAGE_REPORT": "true"}
@@ -164,7 +164,7 @@ class EventGalleryStackTests(EventAccessStackTests):
         )):
             prefix = f"SCRAPBOOK_GALLERY_{position}_"
             env.update({prefix + "ORIGIN": origin, prefix + "AUTHORIZATION": auth, **{
-                prefix + key: value for key, value in zip(("FIRST", "DEEP", "DETAIL"), paths, strict=True)
+                prefix + key: value for key, value in zip(("FIRST", "DEEP", "FILTERED", "DETAIL"), paths, strict=True)
             }})
         subprocess.run(["k6", "run", "--quiet", "--no-color", "--log-output", "none",
                         "--summary-export", str(out), "load/event-gallery.js"], cwd=ROOT, env=env, check=True, timeout=60)

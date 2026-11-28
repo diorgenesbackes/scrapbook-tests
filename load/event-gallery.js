@@ -3,7 +3,7 @@ import exec from 'k6/execution'
 import http from 'k6/http'
 
 const galleryRoute = /^\/api\/v1\/events\/[1-9][0-9]*\/gallery$/
-const operations = ['first', 'deep', 'detail']
+const operations = ['first', 'deep', 'filtered', 'detail']
 const fixtures = [0, 1].map(index => {
   const prefix = 'SCRAPBOOK_GALLERY_' + index + '_'
   const origin = __ENV[prefix + 'ORIGIN']
@@ -14,6 +14,7 @@ const fixtures = [0, 1].map(index => {
     || !galleryRoute.test(paths.first ?? '')
     || !paths.deep?.startsWith(paths.first + '?cursor=')
     || !/^[A-Za-z0-9_-]+$/.test(paths.deep.slice(paths.first.length + 8))
+    || paths.filtered !== paths.first + '?filter=testimonial'
     || !paths.detail?.startsWith(paths.first + '/')
     || !/^text-[1-9][0-9]*$/.test(paths.detail.slice(paths.first.length + 1))) {
     throw new Error('Informe as duas fixtures descartáveis de galeria no loopback.')
@@ -45,7 +46,8 @@ export default function () {
     'resposta da galeria no escopo': value => value.status === 200 && value.headers['Cache-Control'] === 'no-store'
       && (operation === 'detail'
         ? value.json('mediaType') === 'text' && typeof value.json('text') === 'string'
-        : value.json('items').length === 10 && value.json('hasMore') === true),
+        : value.json('items').length === 10 && value.json('hasMore') === true
+          && (operation !== 'filtered' || value.json('items').every(item => item.category === 'testimonial'))),
   })
   sleep(0.15)
 }
