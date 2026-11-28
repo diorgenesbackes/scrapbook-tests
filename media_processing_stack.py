@@ -336,6 +336,7 @@ class MediaProcessingStackTests(MomentPhotoSubmissionStackTests):
         body = message["Body"]
         envelope = json.loads(body)
         self.assertEqual((PHOTO_FACT, str(file)), (envelope["type"], envelope["data"]["fileId"]))
+        self.aws(("sqs", "delete-message"), "--queue-url", queue, "--receipt-handle", message["ReceiptHandle"])
         return body, str(UUID(envelope["messageId"]))
 
     def kill_replicas(self):
