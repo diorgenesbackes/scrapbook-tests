@@ -6,11 +6,13 @@ test('exibe foto privada, renova a imagem vencida e limpa a mídia ao fechar', a
   const clockFile = process.env.SCRAPBOOK_TEST_CLOCK_FILE
   const eventId = process.env.SCRAPBOOK_TEST_PHOTO_EVENT_ID
   const fileId = process.env.SCRAPBOOK_TEST_PHOTO_FILE_ID
+  const secondFileId = process.env.SCRAPBOOK_TEST_SECOND_PHOTO_FILE_ID
   const mediaOrigin = process.env.SCRAPBOOK_TEST_PHOTO_ORIGIN
   const initialTime = new Date(process.env.SCRAPBOOK_TEST_PHOTO_TIME ?? '')
   if (!baseURL || !authorization || !/^Development [a-f0-9]{64}$/.test(authorization)
     || !clockFile || !eventId || !/^[1-9][0-9]*$/.test(eventId)
     || !fileId || !/^[1-9][0-9]*$/.test(fileId)
+    || !secondFileId || !/^[1-9][0-9]*$/.test(secondFileId)
     || !mediaOrigin || !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/.test(mediaOrigin)
     || !Number.isFinite(initialTime.getTime())) {
     throw new Error('Execute o teste de fotos pela stack descartável da F11.')
@@ -76,6 +78,17 @@ test('exibe foto privada, renova a imagem vencida e limpa a mídia ao fechar', a
   await viewer.getByRole('button', { name: 'Voltar à galeria' }).click()
   await expect(moments).toHaveAttribute('aria-pressed', 'true')
   await expect(openPhoto).toBeFocused()
+  await gallery.getByRole('button', { name: 'Atualizar miniaturas' }).click()
+  await expect(thumbnail).toBeVisible()
+  const second = gallery.locator(`#gallery-item-file-${secondFileId}`)
+  await second.scrollIntoViewIfNeeded()
+  await second.focus()
+  await second.press('Enter')
+  await expect.poll(async () => await image.evaluate(node => (node as HTMLImageElement).naturalHeight)).toBe(64)
+  await viewer.getByRole('button', { name: 'Voltar à galeria' }).click()
+  await expect(second).toBeFocused()
+  await expect(second).toBeInViewport()
+
   await openPhoto.press('Enter')
   await expect.poll(async () => await image.evaluate(node => (node as HTMLImageElement).naturalHeight)).toBe(2048)
   expect(photosWithoutCredentials).toBe(true)
