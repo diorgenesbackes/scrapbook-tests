@@ -119,6 +119,6 @@ Execute `python3 -B media_recovery_stack.py` com os mesmos pré-requisitos da pr
 
 | Caso | Evidência |
 | --- | --- |
-| `history` | Autorização e simulação do CLI, paginação retomável, confirmação original preservada, admissão pelo recibo quando falta o fato da Outbox, rejeição auditada de prova inconclusiva e atendimento a um envio novo enquanto o worker de histórico está ocupado. |
+| `history` | Autorização e simulação do CLI, paginação retomável, confirmação original preservada, corte definido antes dos novos envios, admissão pelo recibo quando falta o fato da Outbox, rejeição auditada de prova inconclusiva e atendimento a um envio novo enquanto o worker de histórico está ocupado. |
 | `redrive-reopen` | Persistência e recuperação da deduplicação após o horizonte de replay, escopo por evento, simulação sem mutação do trabalho, reabertura de um único ciclo com `expected-cycle`, rejeição de repetição e dois replays da confirmação sem efeitos duplicados. |
 | `cleanup` | Limite de retenção, escopo por evento, simulação sem alteração do storage, exclusão da versão registrada, preservação de versões sem vínculo, de originais, de variantes disponíveis e dos recibos F08. |

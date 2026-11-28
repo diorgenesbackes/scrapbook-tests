@@ -30,6 +30,7 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
 
     def configure_recovery(self):
         self.configure_processing()
+        self.history_before = self.admission + timedelta(seconds=1)
         self.operator_password = secrets.token_hex(32)
         self.admin_sql(f"""
             CREATE ROLE {OPERATOR} LOGIN PASSWORD '{self.operator_password}';
@@ -50,6 +51,8 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
                 f"Host=postgres;Port=5432;Database=scrapbook;Username={user};Password={self.operator_password};Timeout=2"
             ),
         }
+        if mode == "history":
+            environment["MediaRecovery__HistoryBeforeUtc"] = self.history_before.strftime("%Y-%m-%dT%H:%M:%S.0000000+00:00")
         options = [argument for key in environment for argument in ("-e", key)]
         result = self.stack.compose_command("exec", "-T", *options, "service", "dotnet", "ScrapBook.Api.dll",
             "media-recover", mode, *map(str, selection), INCIDENT, REVISION, *(("--apply",) if apply else ()),
@@ -114,6 +117,7 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         fallback = self.submit_for_recovery(code)
         unverified = self.submit_for_recovery(code)
         completed, receipt_only, rejected = (item[0] for item in (first, fallback, unverified))
+        self.set_time((self.history_before + timedelta(seconds=1)).isoformat())
         self.admin_sql(f"""
             DELETE FROM scrapbook.outbox_messages WHERE message_id IN ('{fallback[4]}', '{unverified[4]}');
             UPDATE scrapbook.upload_sessions SET request_correlation_id = '00000000-0000-0000-0000-000000000000'
@@ -139,7 +143,7 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
             self.assert_batch(self.recover("history", event, rejected, 1, apply=True), rejected, 0, 0)
 
             live, live_draft, live_submission, envelope, _ = self.submit_for_recovery(live_code)
-            self.assert_batch(self.recover("history", live_event, 0, 1), live, 1, 0, deferred=1)
+            self.assert_batch(self.recover("history", live_event, 0, 1), 0, 0, 0)
             self.deliver(envelope)
             self.assert_ready(live, SMALL)
             self.assertEqual("f", self.job(live)[4])
