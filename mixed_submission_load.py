@@ -1,7 +1,7 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -124,6 +124,11 @@ class MixedSubmissionLoadTests(PhotoSubmissionStackTests):
 
 
 class MixedMediaReadinessLoadTests(MixedSubmissionLoadTests, AudioMediaProcessingStackTests):
+    def publish_receipts(self, batch):
+        # Moto reports LastModified in whole seconds. Observe the confirmed PUT with the database clock.
+        observed_at = datetime.fromisoformat(self.stack.app_sql("SELECT clock_timestamp();")).astimezone(timezone.utc)
+        super().publish_receipts(batch, observed_at=observed_at.isoformat(timespec="microseconds").replace("+00:00", "Z"))
+
     def configure_clock(self):
         workspace = self.stack.env_file.parent
         self.clock_file = workspace / "provider-clock"
