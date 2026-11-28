@@ -11,7 +11,7 @@ from event_stack import DRAFT, EVENTS
 
 
 PAGE_FIELDS = {"id", "recordId", "category", "mediaType", "receivedAt", "senderName", "caption", "state", "thumbnail"}
-PRIVATE_MARKERS = ("fixture-gallery-private", "fixture-gallery-bucket", "fixture-gallery-version")
+PRIVATE_MARKERS = ("submissions/derived/", "fixture-gallery-bucket", "fixture-gallery-version")
 PROBLEM_FIELDS = {"type", "title", "status", "detail", "code", "correlationId", "traceId"}
 
 
@@ -138,7 +138,7 @@ class EventGalleryStackTests(EventAccessStackTests):
         }
         if environment.pop("NO_COLOR", None):
             environment.update(FORCE_COLOR="0", DEBUG_COLORS="0")
-        subprocess.run(["npm", "exec", "--", "playwright", "test", "--config", "playwright.gallery.config.ts",
+        subprocess.run(["npm", "exec", "--", "playwright", "test", "--config", "playwright.gallery.config.ts", "event-gallery.spec.ts",
                         "--project", "chromium-desktop", "--project", "android-emulado"], cwd=ROOT,
                        env=environment, check=True, timeout=120)
 

@@ -46,7 +46,7 @@ FROM scrapbook.records r CROSS JOIN generate_series(1, 4) sample(position)
 WHERE r.records_events_id = :'event_id'::bigint AND r.category = 'moment';
 
 WITH photos AS (
-    SELECT f.id
+    SELECT f.id, gen_random_uuid() AS request_key
     FROM scrapbook.files f JOIN scrapbook.records r ON r.id = f.files_records_id
     WHERE r.records_events_id = :'event_id'::bigint AND f.position IN (1, 4)
 ), jobs AS (
@@ -60,17 +60,18 @@ WITH photos AS (
         processing_attempts_processing_jobs_id, processing_attempts_files_id, number, request_key,
         provider, output_prefix, state, started_at, finished_at
     )
-    SELECT id, processing_jobs_files_id, 1, gen_random_uuid(), 'local',
-        'submissions/derived/' || processing_jobs_files_id || '/fixture-gallery-private/',
-        'succeeded', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM jobs
-    RETURNING id, processing_attempts_files_id
+    SELECT job.id, job.processing_jobs_files_id, 1, photo.request_key, 'local',
+        'submissions/derived/' || photo.id || '/' || replace(photo.request_key::text, '-', '') || '/',
+        'succeeded', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+    FROM jobs job JOIN photos photo ON photo.id = job.processing_jobs_files_id
+    RETURNING id, processing_attempts_files_id, output_prefix
 ), objects AS (
     INSERT INTO scrapbook.storage_objects (
         storage_objects_files_id, storage_objects_processing_attempts_id, kind, state, bucket, object_key,
         version_id, size, sha256, last_modified_at, observed_at, stored_at
     )
     SELECT a.processing_attempts_files_id, a.id, 'derived', 'stored', 'fixture-gallery-bucket',
-        'submissions/derived/' || a.processing_attempts_files_id || '/fixture-gallery-private/' || v.kind || '.jpg',
+        a.output_prefix || v.kind || '.jpg',
         'fixture-gallery-version', 300, decode(repeat('22', 32), 'hex'), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
     FROM attempts a CROSS JOIN (VALUES ('image'), ('thumbnail')) v(kind)
     RETURNING id, storage_objects_files_id, object_key
