@@ -113,7 +113,37 @@ Execute `python3 -B video_media_processing_stack.py` para validar a F08 e a F10 
 
 Use `--browser` para incluir os envios de MOV e WebM e verificar as variantes prontas no banco após os recibos. O laboratório cria recursos descartáveis em loopback. Consulte o [runner de vídeo F08](video_submission_stack.py) para os pré-requisitos do navegador.
 
+### Prontidão do perfil misto da F10
+
+`python3 -B mixed_submission_load.py --readiness --output /private/tmp/scrapbook-f10-misto` executa o perfil de referência no laboratório descartável. Requer os repositórios irmãos do serviço, UI, infraestrutura e Liquibase, além de Docker, k6, AWS CLI para o Moto local e FFmpeg. Usa PostgreSQL com `track_commit_timestamp`, S3/SNS/SQS emulados e a fixture de contrato do MediaConvert.
+
+O k6 inicia uma tentativa por convidado, com 100 convidados por evento. Cada evento recebe 25 textos, 25 depoimentos com uma foto, 10 momentos com duas fotos, 20 áudios e 20 vídeos. A rodada totaliza 200 envios e 170 arquivos. A massa usa dois PNGs sintéticos, os tons MP3 e WAV de 3 s e o MP4 H.264 mudo de 640 × 360 e 3 s que já compõem o perfil da F08. O relatório HTTP registra p95 das operações comuns, tempo até o recibo e a sobreposição efetiva. A observação local continua por 300 s após os envios e compara o relógio do banco com o relógio monotônico do executor. Uma diferença superior a 500 ms entre as faixas de offset torna a medição inconclusiva.
+
+Para gerar o mesmo tráfego em ambiente HTTPS autorizado, prepare dois eventos sintéticos exclusivos da rodada, com janela de contribuição aberta. Forneça os códigos dos eventos e do aviso vigente pelas variáveis `SCRAPBOOK_LOAD_PUBLIC_CODE_A`, `SCRAPBOOK_LOAD_PUBLIC_CODE_B` e `SCRAPBOOK_LOAD_NOTICE_CODE`. Use uma pasta nova e informe as origens HTTPS exatas, sem barra final.
+
+```sh
+python3 -B mixed_submission_load.py \
+  --target "$ORIGEM_DO_AMBIENTE" --storage-origin "$ORIGEM_DOS_PUTS" \
+  --output /private/tmp/scrapbook-f10-hlg
+```
+
+Nesse modo o ambiente recebe as notificações pelos seus próprios serviços. Depois da janela, um operador com leitura autorizada pode extrair os marcos de confirmação e prontidão com a consulta abaixo. O PostgreSQL precisa ter coletado os horários de commit durante toda a rodada e os eventos precisam conter exclusivamente a massa desse ensaio. Use a sessão padrão do PostgreSQL com conexão configurada fora do comando.
+
+```sh
+umask 077
+psql -qAtX -v ON_ERROR_STOP=1 -v event_a="$EVENTO_A" -v event_b="$EVENTO_B" \
+  -f load/mixed-media-readiness.sql > /private/tmp/scrapbook-f10-hlg/readiness.private.json
+python3 -B mixed_media_readiness.py /private/tmp/scrapbook-f10-hlg/readiness.private.json \
+  --output /private/tmp/scrapbook-f10-hlg/readiness.json
+```
+
+A consulta usa `confirmedAt` do envio e o timestamp do commit que publicou o arquivo com as variantes obrigatórias. Para foto, são `image` e `thumbnail`. Para áudio e vídeo, é `playback`. A evidência comprova o vínculo com a tentativa bem-sucedida, com o perfil ativo e com o objeto derivado. Quando o banco não reteve esse commit, forneça marcos verificados por uma fonte independente com precisão conhecida. A entrada alternativa usa `timingSource: "verified-commit-evidence"`, `observedAt` e uma lista `media` com `id` única, `event` (`A`/`B`), `type` (`photo`/`audio`/`video`), `state` (`ready`/`failed`/`pending`), `confirmedAt` e `readyCommitAt` (null para falha ou pendência). Expresse cada instante em ISO 8601 com fuso, até microssegundos. Registre a origem, a continuidade do relógio e a correspondência dos commits na evidência da rodada.
+
+`readiness.json` apresenta a fração pronta em **até 300 s**, com falhas e pendências entre todas as mídias confirmadas. Os percentis p50, p95 e p99 usam o método de posição por arredondamento para cima para as mídias prontas, inclusive as tardias. O analisador retorna 0 se a coorte completa atingir pelo menos 95%, 1 se ficar abaixo e 2 se a composição, a janela ou a prova dos instantes estiver incompleta ou inválida. Use também `journeys.json` e os checks HTTP para validar a rajada e o recibo. Restrinja os arquivos brutos, incluindo `readiness.private.json`, `samples.jsonl` e `k6.log`, à pasta privada da rodada. A rodada de borda e os serviços reais de homologação exigem medição própria.
+
 ### Recuperação operacional da F10
+
+Execute `python3 -B media_pause_stack.py` para verificar dois ciclos de pausa e retomada com os repositórios irmãos do laboratório de fotos. O teste verifica que a confirmação mantém o recibo F08 e a mensagem na Outbox sem admitir trabalho durante a pausa. Após retomar, verifica as variantes privadas e preserva as referências da foto que já estava pronta.
 
 Execute `python3 -B media_recovery_stack.py` com os mesmos pré-requisitos da preparação de fotos e os candidatos de serviço, UI, infraestrutura e Liquibase em diretórios irmãos. Use `history`, `redrive-reopen` ou `cleanup` após o nome do script para executar um caso por vez. O runner cria PostgreSQL e Moto descartáveis em loopback e provisiona um login operacional exclusivo para o CLI. O relógio do serviço e do CLI é substituído no build temporário para testar o horizonte de replay e a idade dos objetos.
 
