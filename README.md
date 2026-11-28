@@ -115,7 +115,7 @@ Use `--browser` para incluir os envios de MOV e WebM e verificar as variantes pr
 
 ### Prontidão do perfil misto da F10
 
-`python3 -B mixed_submission_load.py --readiness --output /private/tmp/scrapbook-f10-misto` executa o perfil de referência no laboratório descartável. Requer os repositórios irmãos do serviço, UI, infraestrutura e Liquibase, além de Docker, k6, AWS CLI para o Moto local e FFmpeg. Usa PostgreSQL com `track_commit_timestamp`, S3/SNS/SQS emulados e a fixture de contrato do MediaConvert.
+`python3 -B mixed_submission_load.py --readiness --output /private/tmp/scrapbook-f10-misto` executa o perfil de referência no laboratório descartável. Requer os repositórios irmãos do serviço, UI, infraestrutura e Liquibase, além de Docker, k6, AWS CLI para o Moto local e FFmpeg. Usa PostgreSQL com `track_commit_timestamp`, S3/SNS/SQS emulados e a fixture de contrato do MediaConvert. A notificação sintética registra o instante em que o coletor observa a versão já enviada.
 
 O k6 inicia uma tentativa por convidado, com 100 convidados por evento. Cada evento recebe 25 textos, 25 depoimentos com uma foto, 10 momentos com duas fotos, 20 áudios e 20 vídeos. A rodada totaliza 200 envios e 170 arquivos. A massa usa dois PNGs sintéticos, os tons MP3 e WAV de 3 s e o MP4 H.264 mudo de 640 × 360 e 3 s que já compõem o perfil da F08. O relatório HTTP registra p95 das operações comuns, tempo até o recibo e a sobreposição efetiva. A observação local continua por 300 s após os envios e compara o relógio do banco com o relógio monotônico do executor. Uma diferença superior a 500 ms entre as faixas de offset torna a medição inconclusiva.
 
