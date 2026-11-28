@@ -58,6 +58,11 @@ test('protege a galeria fechada, percorre as páginas e retorna ao depoimento', 
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { name: 'Visualizar lembrança' })).toBeVisible()
   await expect(page.getByText('Depoimento sintético 1', { exact: true })).toBeVisible()
+  const verifiedDetail = page.waitForResponse(response =>
+    /\/gallery\/text-[1-9][0-9]*$/.test(new URL(response.url()).pathname) && response.status() === 200)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await verifiedDetail
+  await expect(page.getByText('Depoimento sintético 1', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Voltar à galeria' }).click()
   await expect(testimonials).toHaveAttribute('aria-pressed', 'true')
   await expect(text).toBeFocused()
