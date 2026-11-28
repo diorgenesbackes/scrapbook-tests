@@ -48,7 +48,8 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
             "DOTNET_ENVIRONMENT": "Development",
             "MediaRecovery__Enabled": str(enabled).lower(),
             "ConnectionStrings__ScrapBookMediaRecovery": (
-                f"Host=postgres;Port=5432;Database=scrapbook;Username={user};Password={self.operator_password};Timeout=2"
+                f"Host=postgres;Port=5432;Database=scrapbook;Username={user};Password={self.operator_password};"
+                "Timeout=2;GSS Encryption Mode=Disable"
             ),
         }
         if mode == "history":
@@ -59,7 +60,10 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
             env=environment, check=False)
         response = result.stderr if exit_code else result.stdout
         self.assertEqual(exit_code, result.returncode, result.stdout + result.stderr)
-        data = json.loads(response)
+        try:
+            data = json.loads(response)
+        except json.JSONDecodeError:
+            self.fail(f"Saída inválida do CLI {mode}. stdout={result.stdout!r}, stderr={result.stderr!r}")
         self.assertEqual(code, data["code"])
         self.assertEqual("", result.stdout if exit_code else result.stderr)
         return data
