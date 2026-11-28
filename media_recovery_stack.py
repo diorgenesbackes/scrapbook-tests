@@ -1,5 +1,5 @@
 import argparse
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from hashlib import sha256
 import json
 import secrets
@@ -308,8 +308,11 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         neighbor = self.put_cleanup_version(neighbor_key)
         ambiguous = [self.put_cleanup_version(thumbnail_key), self.put_cleanup_version(thumbnail_key)]
         cutoff = max(instant for _, instant in (stored, detached, neighbor, *ambiguous))
-        self.wait_for(lambda: datetime.now(timezone.utc) >= cutoff + timedelta(seconds=2),
-            "O Moto não avançou para o próximo segundo antes da gravação da versão nova.", 10)
+        def current_second():
+            return int(self.stack.compose_command("exec", "-T", "service", "date", "-u", "+%s").stdout)
+
+        self.wait_for(lambda: current_second() >= int(cutoff.timestamp()) + 2,
+            "O relógio da VM não avançou para a gravação da versão nova.", 10)
         recent = self.put_cleanup_version(image_key)
         self.assertLess(cutoff, recent[1])
 
