@@ -7,6 +7,7 @@ import subprocess
 import unittest
 from uuid import UUID
 
+from docker_stack import ROOT
 from media_processing_stack import FAILURE_FACT, PHOTO_FACT, MediaProcessingStackTests, SMALL
 
 
@@ -72,11 +73,12 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         return file, draft, submission, envelope, message
 
     def job(self, file):
-        return self.stack.app_sql(f"""
+        job = self.stack.app_sql(f"""
             SELECT id, state, retry_cycle, attempt_count, is_historical, confirmation_message_id,
                    confirmation_correlation_id, confirmed_at
             FROM scrapbook.processing_jobs WHERE processing_jobs_files_id = {file};
-        """).split("|")
+        """)
+        return job.split("|") if job else []
 
     def delivery(self, message):
         return self.stack.app_sql(f"""
@@ -122,7 +124,7 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         self.recover("history", event, 0, 1, code="MEDIA_RECOVERY_FORBIDDEN", exit_code=3,
             user=UNPRIVILEGED, apply=True)
         self.assert_batch(self.recover("history", event, 0, 1), completed, 1, 0, deferred=1)
-        self.assertEqual([""], self.job(completed))
+        self.assertEqual([], self.job(completed))
         self.assertEqual([], self.delivery(first[4]))
         self.assertEqual([], self.audit(event))
 
@@ -132,7 +134,6 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
             self.assert_batch(self.recover("history", event, 0, 1, apply=True), completed, 1, 1)
             self.wait_for(lambda: self.promotion_sessions(granted=False),
                 "O único worker com capacidade histórica não chegou à pausa de promoção.")
-            self.assert_batch(self.recover("history", event, 0, 1, apply=True), completed, 1, 0)
             self.assert_batch(self.recover("history", event, completed, 1, apply=True), receipt_only, 1, 1)
             self.assert_batch(self.recover("history", event, receipt_only, 1, apply=True), rejected, 1, 0, rejected=1)
             self.assert_batch(self.recover("history", event, rejected, 1, apply=True), rejected, 0, 0)
@@ -144,11 +145,13 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
             self.assertEqual("f", self.job(live)[4])
             self.assertEqual(["running", "1", "1", "t"], self.job(completed)[1:5])
             self.assertEqual(["pending", "1", "0", "t"], self.job(receipt_only)[1:5])
-            self.assertEqual([""], self.job(rejected))
+            self.assertEqual([], self.job(rejected))
             self.assert_receipt(live_code, live_draft, live_submission)
 
         self.assert_ready(completed, SMALL)
-        self.wait_for(lambda: self.variant_rows(receipt_only), "A foto admitida pelo recibo não ficou disponível.", 55)
+        self.assert_batch(self.recover("history", event, 0, 1, apply=True), completed, 1, 0)
+        ready = self.wait_for(lambda: self.variant_rows(receipt_only), "A foto admitida pelo recibo não ficou disponível.", 55)
+        self.assertEqual(["image", "thumbnail"], [row[0] for row in ready])
         self.assertEqual(["completed", "1", "1", "t"], self.job(receipt_only)[1:5])
         self.assertEqual("0", self.stack.app_sql(f"""
             SELECT count(*) FROM scrapbook.outbox_messages WHERE message_id = '{fallback[4]}';
@@ -169,7 +172,7 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
         file, draft, submission, envelope, message = self.submit_for_recovery(code)
         self.replace_source_checksum(file, "00" * 32)
         self.recover("redrive", event, message, code="MEDIA_REDRIVE_ADMISSION_PREVIEW")
-        self.assertEqual([""], self.job(file))
+        self.assertEqual([], self.job(file))
         self.assertEqual([], self.delivery(message))
         self.recover("redrive", event, message, code="MEDIA_REDRIVE_ADMITTED", apply=True)
         self.assertEqual(["prepare|MEDIA_SOURCE_INTEGRITY|failed|0"], self.wait_for(
@@ -195,7 +198,8 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
     def test_redrive_reopen(self):
         self.configure_recovery()
         event, code = self.create_photo_event("Reabertura após falha definitiva")
-        other_event, _ = self.create_photo_event("Outro evento para escopo de recuperação")
+        other_event, other_code = self.create_photo_event("Outro evento para escopo de recuperação")
+        orphan, _, _, _, orphan_message = self.submit_for_recovery(other_code)
         file, draft, submission, envelope, message = self.fail_photo(event, code)
         original = self.original(file)
         fingerprint = self.job(file)
@@ -209,6 +213,9 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
                 AND message_id = '{message}';
         """)
         self.set_time((self.admission + timedelta(days=31)).isoformat())
+        self.recover("redrive", other_event, orphan_message, code="MEDIA_REDRIVE_EFFECT_UNPROVEN", exit_code=3, apply=True)
+        self.assertEqual([], self.job(orphan))
+        self.assertEqual([], self.delivery(orphan_message))
         self.recover("redrive", event, message, code="MEDIA_REDRIVE_PROTECTION_PREVIEW")
         self.assertEqual([], self.delivery(message))
         self.assertEqual(fingerprint, self.job(file))
@@ -238,9 +245,91 @@ class MediaRecoveryStackTests(MediaProcessingStackTests):
             [(row["reason"], row["outcome"], row["details"]["cycle"]) for row in reopen_audit])
         self.assertTrue(all(row["subject"] == file for row in reopen_audit))
 
+    def failed_objects(self, file):
+        return [row.split("|") for row in self.stack.app_sql(f"""
+            SELECT object.id, object.object_key, object.state, COALESCE(object.version_id, '')
+            FROM scrapbook.storage_objects AS object
+            JOIN scrapbook.processing_attempts AS attempt ON attempt.id = object.storage_objects_processing_attempts_id
+            WHERE object.storage_objects_files_id = {file} AND attempt.state = 'failed' ORDER BY object.id;
+        """).splitlines()]
+
+    def put_cleanup_version(self, key):
+        bucket = self.storage["bucket"]
+        written = self.aws(("s3api", "put-object"), "--bucket", bucket, "--key", key, "--body", str(ROOT / SMALL.path))
+        version = str(UUID(written["VersionId"]))
+        head = self.aws(("s3api", "head-object"), "--bucket", bucket, "--key", key, "--version-id", version)
+        return version, datetime.fromisoformat(head["LastModified"])
+
+    def record_failed_output_version(self, object_id, version, last_modified):
+        self.admin_sql(f"""
+            UPDATE scrapbook.storage_objects SET state = 'stored', version_id = '{version}',
+                size = {len(SMALL.sample()[0])}, last_modified_at = '{last_modified.isoformat()}',
+                observed_at = '{last_modified.isoformat()}', stored_at = '{last_modified.isoformat()}'
+            WHERE id = {int(object_id)} AND state = 'planned';
+        """)
+
+    def test_cleanup(self):
+        self.configure_recovery()
+        event, code = self.create_photo_event("Limpeza de versão de uma tentativa encerrada")
+        other_event, _ = self.create_photo_event("Outro evento para escopo de limpeza")
+        file, draft, submission, _, _ = self.fail_photo(event, code)
+        original = self.original(file)
+        ready = self.reopen_photo(event, file)
+        image, thumbnail = self.failed_objects(file)
+        image_id, image_key, _, _ = image
+        thumbnail_id, thumbnail_key, _, _ = thumbnail
+        self.assertTrue(image_key.endswith("/image.jpg"))
+        self.assertTrue(thumbnail_key.endswith("/thumbnail.jpg"))
+        self.assertEqual(["planned", ""], image[2:])
+        self.assertEqual(["planned", ""], thumbnail[2:])
+        cursor = max(int(image_id), int(thumbnail_id))
+
+        stored = self.put_cleanup_version(image_key)
+        self.record_failed_output_version(image_id, *stored)
+        detached = self.put_cleanup_version(image_key)
+        neighbor_key = image_key + ".fixture-neighbor"
+        neighbor = self.put_cleanup_version(neighbor_key)
+        ambiguous = [self.put_cleanup_version(thumbnail_key), self.put_cleanup_version(thumbnail_key)]
+        cutoff = max(instant for _, instant in (stored, detached, neighbor, *ambiguous))
+        self.wait_for(lambda: datetime.now(timezone.utc) >= cutoff + timedelta(seconds=2),
+            "O Moto não avançou para o próximo segundo antes da gravação da versão nova.", 10)
+        recent = self.put_cleanup_version(image_key)
+        self.assertLess(cutoff, recent[1])
+
+        self.assert_batch(self.recover("cleanup", event, 0, 100, apply=True), 0, 0, 0)
+        self.set_time((cutoff + timedelta(hours=24, milliseconds=100)).isoformat())
+        self.assert_batch(self.recover("cleanup", other_event, 0, 100, apply=True), 0, 0, 0)
+        self.recover("cleanup", event, 0, 100, code="MEDIA_RECOVERY_FORBIDDEN", exit_code=3,
+            user=UNPRIVILEGED, apply=True)
+        before = self.failed_objects(file)
+        self.assert_batch(self.recover("cleanup", event, 0, 100), cursor, 2, 0)
+        self.assertEqual(before, self.failed_objects(file))
+        self.assertEqual({stored[0], detached[0], recent[0]}, self.object_versions(image_key))
+        self.assertFalse(any(row["action"] == "media.cleanup" for row in self.audit(event)))
+
+        self.assert_batch(self.recover("cleanup", event, 0, 100, apply=True), cursor, 2, 1, deferred=1)
+        after = self.failed_objects(file)
+        self.assertEqual([image_id, image_key, "deleted", stored[0]], after[0])
+        self.assertEqual(thumbnail, after[1])
+        self.assertEqual({detached[0], recent[0]}, self.object_versions(image_key))
+        self.assertEqual({neighbor[0]}, self.object_versions(neighbor_key))
+        self.assertEqual({version for version, _ in ambiguous}, self.object_versions(thumbnail_key))
+        versions = self.aws(("s3api", "list-object-versions"), "--bucket", self.storage["bucket"], "--prefix", image_key)
+        self.assertNotIn(image_key, {item["Key"] for item in versions.get("DeleteMarkers", [])})
+        self.assert_batch(self.recover("cleanup", event, cursor, 100, apply=True), cursor, 0, 0)
+        self.assertEqual(ready, self.variant_rows(file))
+        for row in ready:
+            _, body = self.read_object(*row[3:6])
+            self.assertEqual(row[7], sha256(body).hexdigest())
+        self.assertEqual(original, self.original(file))
+        self.assert_original(file, SMALL.sample()[0])
+        self.assert_receipt(code, draft, submission)
+        cleanup_audit = [row for row in self.audit(event) if row["action"] == "media.cleanup"]
+        self.assertTrue(any(row["outcome"] == "success" and row["subject"] == file for row in cleanup_audit))
+
 
 if __name__ == "__main__":
-    cases = {"history": "test_history", "redrive-reopen": "test_redrive_reopen"}
+    cases = {"history": "test_history", "redrive-reopen": "test_redrive_reopen", "cleanup": "test_cleanup"}
     parser = argparse.ArgumentParser(description="Valida a recuperação operacional de mídias em stack descartável.")
     parser.add_argument("case", nargs="?", choices=cases, help="Executa só o cenário informado.")
     selected = parser.parse_args().case
