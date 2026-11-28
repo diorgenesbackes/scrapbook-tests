@@ -11,7 +11,25 @@ from urllib.parse import parse_qsl, urlsplit
 
 
 KEY_ID = "fixture-gallery-key"
-PHOTO_PATH = re.compile(r"/submissions/derived/[1-9][0-9]*/[a-f0-9]{32}/(?:image|thumbnail)\.jpg")
+MEDIA_PATH = re.compile(
+    r"/submissions/(?:derived/[1-9][0-9]*/[a-f0-9]{32}/(?:image|thumbnail)\.jpg"
+    r"|transcode-output/[1-9][0-9]*/[a-f0-9]{32}/playback\.(?:m4a|mp4))")
+MEDIA_TYPES = {".jpg": "image/jpeg", ".m4a": "audio/mp4", ".mp4": "video/mp4"}
+
+
+def byte_interval(value, size):
+    match = re.fullmatch(r"bytes=(\d{0,20})-(\d{0,20})", value)
+    if not match:
+        return None
+    first, last = match.groups()
+    if first:
+        start = int(first)
+        end = min(int(last), size - 1) if last else size - 1
+    elif last and int(last) > 0:
+        start, end = max(0, size - int(last)), size - 1
+    else:
+        return None
+    return (start, end) if start <= end else None
 
 
 class GalleryFixtureEdge:
@@ -40,7 +58,7 @@ class GalleryFixtureEdge:
 
     def version_from_grant(self, target):
         parts = urlsplit(target)
-        if not PHOTO_PATH.fullmatch(parts.path) or not parts.query.startswith("versionId="):
+        if not MEDIA_PATH.fullmatch(parts.path) or not parts.query.startswith("versionId="):
             return None
         try:
             pairs = parse_qsl(parts.query, strict_parsing=True, max_num_fields=5)
@@ -94,27 +112,23 @@ class GalleryFixtureEdge:
                 content_range = None
                 range_header = self.headers.get("Range")
                 if range_header:
-                    interval = re.fullmatch(r"bytes=([0-9]+)-([0-9]+)", range_header)
+                    interval = byte_interval(range_header, len(body))
                     if interval is None:
                         self.respond(416)
                         return
-                    start, end = map(int, interval.groups())
-                    end = min(end, len(body) - 1)
-                    if start > end:
-                        self.respond(416)
-                        return
+                    start, end = interval
                     content_range = f"bytes {start}-{end}/{len(body)}"
                     body = body[start:end + 1]
 
                 self.respond(206 if content_range else 200, body=body, include_body=include_body,
-                             content_range=content_range)
+                             content_range=content_range, content_type=MEDIA_TYPES[Path(reference[0]).suffix])
 
-            def respond(self, status, *, body=b"", include_body=False, content_range=None):
+            def respond(self, status, *, body=b"", include_body=False, content_range=None, content_type=None):
                 self.send_response(status)
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(body)))
                 if status in (200, 206):
-                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Content-Type", content_type)
                     self.send_header("Accept-Ranges", "bytes")
                 if content_range:
                     self.send_header("Content-Range", content_range)
